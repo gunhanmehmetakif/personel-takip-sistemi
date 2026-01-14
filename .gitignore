@@ -1,0 +1,37 @@
+# Arduino/ESP32 .gitignore
+
+# Arduino IDE
+*.autosave
+*.bak
+*.swp
+*~
+
+# Build outputs
+build/
+*.elf
+*.hex
+*.bin
+*.map
+
+# Editor files
+.vscode/
+.idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+
+# Logs and databases
+*.log
+*.sqlite
+
+# Personal configuration (hassas bilgiler)
+config.h
+wifi_config.h
+secrets.h
+
+# SD Card test files (eğer test için kullanıyorsanız)
+test_*.txt
+
+# Backup files
+backup/
+*.backup

@@ -1,0 +1,25 @@
+// ⚙️ Konfigürasyon Dosyası Örneği
+// Bu dosyayı "config.h" olarak kopyalayın ve kendi bilgilerinizi girin
+// config.h dosyası .gitignore'da olduğu için GitHub'a yüklenmeyecektir
+
+#ifndef CONFIG_H
+#define CONFIG_H
+
+// 📶 WiFi Ayarları
+#define WIFI_SSID "YOUR_WIFI_SSID"
+#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+
+// 🔑 Admin Kart ID'leri (IP adresini görmek için)
+#define ADMIN_CARD_1 "XXXXXXXX"  // İlk admin kartın ID'si
+#define ADMIN_CARD_2 "YYYYYYYY"  // İkinci admin kartın ID'si
+
+// 🌍 NTP Sunucu Ayarları (Türkiye için)
+#define NTP_SERVER "pool.ntp.org"
+#define GMT_OFFSET_SEC 10800      // UTC+3 (Türkiye)
+#define DAYLIGHT_OFFSET_SEC 0     // Yaz saati uygulaması yok
+
+// 📍 I2C LCD Adresi
+// Not: Bazı LCD'ler 0x27, bazıları 0x3F adresini kullanır
+#define LCD_ADDRESS 0x27
+
+#endif

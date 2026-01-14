@@ -1,0 +1,16 @@
+# Personel Takip Sistemi - Örnek Personeller Dosyası
+
+# Format: KART_ID,Ad Soyad,Doğum Tarihi (GG.AA)
+# Örnek:
+# A1B2C3D4,Ahmet Yılmaz,15.03
+# E5F6G7H8,Ayşe Demir,22.07
+
+# Kart ID'sini öğrenmek için:
+# 1. Seri monitörü açın (115200 baud)
+# 2. Kartı okutun
+# 3. Görünen UID'yi kopyalayın
+
+# Örnekler (bunları silin ve kendi personellerinizi ekleyin):
+XXXXXXXX,Örnek Kullanıcı 1,01.01
+YYYYYYYY,Örnek Kullanıcı 2,15.08
+ZZZZZZZZ,Örnek Kullanıcı 3,25.12
