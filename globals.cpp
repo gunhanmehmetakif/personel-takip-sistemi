@@ -16,17 +16,11 @@ String        lastCardUID       = "";
 String        lastCardType      = "";
 unsigned long lastReadTime      = 0;
 int           cardCount         = 0;
-bool          sdCardAvailable   = false;
+bool          serverAvailable   = false;
 bool          timeReady         = false;
 
-// ==================== Auth / Token ====================
-String        authToken         = "";
-unsigned long tokenIssuedAt     = 0;   // millis() overflow-safe: elapsed = millis() - tokenIssuedAt
-int           loginFails        = 0;
-unsigned long loginBlockAt      = 0;   // millis() overflow-safe: elapsed = millis() - loginBlockAt
-
 // ==================== Ekran Güncelleme Takibi ====================
-bool lastWifiStatus  = false;
-bool lastSdStatus    = false;
-bool lastTimeStatus  = false;
-int  lastMinute      = -1;
+bool lastWifiStatus   = false;
+bool lastServerStatus = false;
+bool lastTimeStatus   = false;
+int  lastMinute       = -1;

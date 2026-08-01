@@ -2,6 +2,7 @@
 //  wifi_helper.cpp  —  WiFi, NTP ve Tarih/Saat Implementasyonu
 // ============================================================
 #include "wifi_helper.h"
+#include "api_client.h"   // checkServerHealth()
 #include <esp_system.h>   // esp_restart()
 
 // ============================================================
@@ -56,9 +57,9 @@ bool setupTime() {
 //  maintainConnectivity()  —  loop'tan non-blocking çağrılır
 // ============================================================
 void maintainConnectivity() {
-  static unsigned long nextWifiRetry = 0;
-  static unsigned long nextTimeRetry = 0;
-  static unsigned long nextSDRetry   = 0;
+  static unsigned long nextWifiRetry   = 0;
+  static unsigned long nextTimeRetry   = 0;
+  static unsigned long nextHealthCheck = 0;
   unsigned long now = millis();
 
   // WiFi bağlantısı kesilmişse yeniden dene
@@ -80,16 +81,15 @@ void maintainConnectivity() {
     nextTimeRetry = now + 15000;
   }
 
-  // SD kart — yoksa yeniden mount dene
-  // RC522'ye dokunulmaz; SD kütüphanesi kendi SPI transaction'larını yönetir.
-  if (!sdCardAvailable && now >= nextSDRetry) {
-    Serial.println("[SD] Yeniden mount deneniyor...");
-    SD.end();
-    delay(50);
-    sdCardAvailable = initSD();
-    showStatus(sdCardAvailable ? "SD: yapi hazir" : "SD baslatma basarisiz",
-               sdCardAvailable ? COLOR_GOOD : COLOR_BAD);
-    nextSDRetry = now + 30000;   // 30 sn sonra tekrar
+  // PC sunucu — periyodik canlılık kontrolü (hem yukarı hem aşağı geçişi yakalar)
+  if (WiFi.status() == WL_CONNECTED && now >= nextHealthCheck) {
+    bool wasAvailable = serverAvailable;
+    serverAvailable = checkServerHealth();
+    if (serverAvailable != wasAvailable) {
+      showStatus(serverAvailable ? "Sunucu: baglanti kuruldu" : "Sunucu: baglanti yok",
+                 serverAvailable ? COLOR_GOOD : COLOR_BAD);
+    }
+    nextHealthCheck = now + 20000;   // 20 sn'de bir
   }
 
   // Gece 03:00'te otomatik yeniden başlat (heap fragmentation önleme)
@@ -133,6 +133,14 @@ String timeHHMM(const tm &ti) {
   return String(buf);
 }
 
-String dayFilePath(const tm &ti) {
-  return String("/kayitlar/") + dateYYYYMMDD(ti) + ".txt";
+// ============================================================
+//  isoTimestamp()  —  PC API'sine gönderilen ISO 8601 zaman damgası
+//  Türkiye sabit UTC+3 (DST yok) kullanıldığından ofset sabit yazılır.
+// ============================================================
+String isoTimestamp(const tm &ti) {
+  char buf[26];
+  snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02d+03:00",
+           ti.tm_year + 1900, ti.tm_mon + 1, ti.tm_mday,
+           ti.tm_hour, ti.tm_min, ti.tm_sec);
+  return String(buf);
 }

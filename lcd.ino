@@ -8,13 +8,16 @@
 //    audio.h/.cpp      → Hoparlör/ses fonksiyonları
 //    led.h             → LED kontrol yardımcıları (inline)
 //    rfid.h/.cpp       → RFID okuyucu fonksiyonları + sağlık monitörü
-//    sdcard.h/.cpp     → SD kart okuma/yazma (daimi mount mimarisi)
-//    personnel.h/.cpp  → Personel eşleme ve Türkçe→ASCII
+//    text_utils.h/.cpp → Türkçe→ASCII dönüştürme
+//    api_client.h/.cpp → PC uygulaması ile HTTP API iletişimi (bkz. API.md)
 //    wifi_helper.h/.cpp→ WiFi bağlantısı, NTP, tarih yardımcıları
-//    webserver.h/.cpp  → HTTP sunucu + REST API
+//
+//  v3: Personel eşleme, yetki kontrolü, giriş/çıkış sayacı ve kayıt
+//  tutma artık yerel ağdaki bir PC uygulamasında yapılıyor. ESP32
+//  sadece kart okuma + ekran/ses/LED geri bildirimi + API isteği
+//  sağlayan bir istemci. SD kart yok; PC'ye ulaşılamazsa okuma
+//  kaybolur (bkz. API.md).
 // ============================================================
-
-#include <WebServer.h>      // IDE'nin kütüphane yolunu tanıması için burada olmalı
 
 #include "config.h"
 #include "globals.h"
@@ -22,10 +25,9 @@
 #include "audio.h"
 #include "led.h"
 #include "rfid.h"
-#include "sdcard.h"
-#include "personnel.h"
+#include "text_utils.h"
+#include "api_client.h"
 #include "wifi_helper.h"
-#include "web_server.h"
 
 // ============================================================
 //  setup()  —  Bir kez çalışır
@@ -46,7 +48,12 @@ void setup() {
   if (LED_GREEN_PIN >= 0) pinMode(LED_GREEN_PIN, OUTPUT);
   if (LED_RED_PIN   >= 0) pinMode(LED_RED_PIN,   OUTPUT);
 
-  // SPI başlat (bir kez — RC522 ve SD paylaşır, ikisi sürekli açık kalır)
+  // Kullanılmayan SD kart modülünü SPI hattından çek.
+  // SPI.begin()'DEN ÖNCE yapılmalı — modül hiçbir zaman hattı sürmesin.
+  pinMode(UNUSED_SD_CS_PIN, OUTPUT);
+  digitalWrite(UNUSED_SD_CS_PIN, HIGH);
+
+  // SPI başlat
   SPI.begin();
 
   // RFID başlat
@@ -65,28 +72,25 @@ void setup() {
     showStatus(timeReady ? "Saat senkron OK" : "Saat BASARISIZ - tekrar denenecek",
                timeReady ? COLOR_GOOD : COLOR_BAD);
     if (!timeReady) playErrorSound();
+
+    // PC sunucu canlılık kontrolü
+    showStatus("Sunucu kontrol ediliyor...");
+    serverAvailable = checkServerHealth();
+    showStatus(serverAvailable ? "Sunucu: baglanti OK" : "Sunucu: baglanti yok",
+               serverAvailable ? COLOR_GOOD : COLOR_BAD);
   } else {
     showStatus("Wi-Fi HATA - tekrar denenecek", COLOR_BAD);
     playErrorSound();
   }
-
-  // SD kart — bir kez mount et, sürekli açık kalacak
-  Serial.println("SD kart mount ediliyor...");
-  sdCardAvailable = initSD();
-  showStatus(sdCardAvailable ? "SD: yapi hazir" : "SD yok/hatali - kayit yapilamaz",
-             sdCardAvailable ? COLOR_GOOD : COLOR_BAD);
-
-  // Web sunucu başlat
-  setupWeb();
 
   // Ana ekranı çiz
   drawInterface();
 
   Serial.println("=========================");
   Serial.println("Sistem hazir!");
-  Serial.println("  Web : http://" + (WiFi.isConnected() ? WiFi.localIP().toString() : String("WiFi yok")));
-  Serial.println("  SD  : " + String(sdCardAvailable ? "OK" : "YOK"));
-  Serial.println("  NTP : " + String(timeReady ? "OK" : "YOK"));
+  Serial.println("  WiFi   : " + String(WiFi.isConnected() ? WiFi.localIP().toString() : String("YOK")));
+  Serial.println("  NTP    : " + String(timeReady ? "OK" : "YOK"));
+  Serial.println("  Sunucu : " + String(serverAvailable ? "OK" : "YOK"));
   Serial.println("=========================");
 }
 
@@ -94,14 +98,11 @@ void setup() {
 //  loop()  —  Sürekli çalışır
 // ============================================================
 void loop() {
-  // WiFi / NTP / SD bağlantısını non-blocking sürdür
+  // WiFi / NTP / PC sunucu bağlantısını non-blocking sürdür
   maintainConnectivity();
 
   // Ekranı sadece değiştiğinde güncelle
   checkAndUpdateDisplay();
-
-  // Web isteklerini işle
-  handleWebServer();
 
   // RC522 sağlık monitörü — RFID_HEALTH_MS aralığında firmware doğrula
   static unsigned long lastHealthCheck = 0;
@@ -131,32 +132,7 @@ void loop() {
     return;
   }
 
-  // Tek SD oturumunda: geçiş sayısı + personel bilgisi + kayıt yazma
-  int prevCount = 0;
-  Person p; p.ok = false; p.deleted = false;
-  bool wrote = false;
-  if (sdCardAvailable) {
-    prevCount = countUIDToday(cardUID, nowTI);
-    p = findPersonByUIDRaw(cardUID);
-    if (!p.deleted) wrote = appendAttendanceLine(cardUID, nowTI);
-  }
-
-  // İşten çıkarılmış kişi kontrolü
-  if (p.ok && p.deleted) {
-    String asciiName = turkishToAscii(p.name);
-    drawMessage("Yetki Yok!", asciiName, COLOR_BAD);
-    ledBlink(LED_RED_PIN, 4, 80, 80);
-    playErrorSound();
-    sysLog("Yetkisiz kart deneme: " + cardUID + " (" + p.name + ")");
-    haltRFID();
-    delay(800);
-    drawInterface();
-    return;
-  }
-
-  int todayCount = prevCount + (wrote ? 1 : 0);
-
-  // Admin UID → IP göster
+  // Admin UID → IP göster (PC'ye hiç sorulmaz — yerel tanı özelliği)
   bool isAdmin = false;
   for (int i = 0; i < ADMIN_UIDS_COUNT; ++i) {
     if (cardUID == String(ADMIN_UIDS[i])) { isAdmin = true; break; }
@@ -170,12 +146,36 @@ void loop() {
     return;
   }
 
-  // Personel bilgisi (silinmemiş kişiler için devam eder)
-  if (p.ok) {
-    String asciiName = turkishToAscii(p.name);
+  // PC uygulamasına sor: kim bu, giris mi cikis mi, dogum gunu mu (bkz. API.md)
+  ScanResult r = sendScan(cardUID, nowTI);
 
-    // Tek → Giriş, Çift → Çıkış
-    if (todayCount % 2 == 1) {
+  if (!r.success) {
+    Serial.println("[API] Sunucuya ulasilamadi - kayit YOK");
+    drawMessage("Sunucuya", "Ulasilamiyor", COLOR_BAD);
+    ledBlink(LED_RED_PIN, 3, 120, 120);
+    playErrorSound();
+    haltRFID();
+    delay(800);
+    drawInterface();
+    return;
+  }
+
+  if (r.status == "unauthorized") {
+    String asciiName = turkishToAscii(r.name);
+    drawMessage("Yetki Yok!", asciiName, COLOR_BAD);
+    ledBlink(LED_RED_PIN, 4, 80, 80);
+    playErrorSound();
+    haltRFID();
+    delay(800);
+    drawInterface();
+    return;
+  }
+
+  if (r.status == "ok") {
+    String asciiName = turkishToAscii(r.name);
+
+    // PC'nin belirlediği giriş/çıkış durumu
+    if (r.action == "giris") {
       drawMessage("Hos geldiniz", asciiName, COLOR_GOOD);
       ledBlink(LED_GREEN_PIN, 2, 120, 100);
     } else {
@@ -184,13 +184,11 @@ void loop() {
     }
     playCardReadSound();
 
-    // Doğum günü kontrolü (GG.AA formatı)
-    char todayGA[6];
-    snprintf(todayGA, sizeof(todayGA), "%02d.%02d", nowTI.tm_mday, nowTI.tm_mon + 1);
-    if (p.birth == String(todayGA)) {
+    if (r.birthday) {
       birthdayCelebrate(asciiName);
     }
   } else {
+    // "unknown" veya beklenmeyen bir status
     drawMessage("Kimsin Sen!", " ", COLOR_BAD);
     ledBlink(LED_RED_PIN, 3, 120, 120);
     playErrorSound();
@@ -202,10 +200,7 @@ void loop() {
   Serial.println("Tip  : " + cardType);
   char timebuf[20]; strftime(timebuf, sizeof(timebuf), "%Y-%m-%d %H:%M:%S", &nowTI);
   Serial.println("Saat : " + String(timebuf));
-  if (p.ok) Serial.println("Kisi : " + p.name + (p.birth.length() ? " (dogum: " + p.birth + ")" : ""));
-  else      Serial.println("Kisi : Bilinmeyen");
-  Serial.println("Giris#" + String(todayCount) + (todayCount % 2 == 1 ? " [GIRIS]" : " [CIKIS]"));
-  Serial.println("Yazildi: " + String(wrote ? "EVET" : "HAYIR (SD yok)"));
+  Serial.println("Durum: " + r.status + (r.name.length() ? " (" + r.name + ")" : ""));
   Serial.println("==================");
 
   // RFID oturumu kapat

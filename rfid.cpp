@@ -8,22 +8,39 @@
 static bool rfidInitOk = false;
 
 // ============================================================
+//  isValidVersion()  —  VersionReg gercek bir chip surumu mu?
+//
+//  ÖNEMLİ: Eskiden "0x00 ve 0xFF değilse sağlıklı" deniyordu. Bu
+//  yüzden SPI hattındaki gürültüden gelen 0x80 / 0x10 gibi anlamsız
+//  değerler "OK" sayılıyor ve sistem kart okuyamazken "kart okuma
+//  aktif" yazıyordu. Artık sadece BİLİNEN sürümler kabul edilir.
+// ============================================================
+static bool isValidVersion(byte ver) {
+  return (ver == 0x91 || ver == 0x92 ||   // Gerçek MFRC522 v1.0 / v2.0
+          ver == 0x88 ||                   // Fudan FM17522 klonu
+          ver == 0x90 ||                   // Sürüm 0.0
+          ver == 0xB2);                    // Bilinen varyant
+}
+
+// ============================================================
 //  initRFID()  —  SPI + MFRC522 başlat (setup'ta bir kez)
 // ============================================================
 void initRFID() {
   rfid.PCD_Init();
   delay(100);
-  rfid.PCD_AntennaOn();
-  rfid.PCD_SetAntennaGain(rfid.RxGain_max);
+  // NOT: PCD_SetAntennaGain(RxGain_max) bilerek cagrilmiyor - bu
+  // modulde SPI okumalarini kararsizlastirip rastgele/gecersiz
+  // VersionReg degerlerine yol aciyordu. PCD_Init() zaten anteni
+  // varsayilan kazancla acik birakir.
 
   byte ver = rfid.PCD_ReadRegister(rfid.VersionReg);
-  rfidInitOk = (ver != 0x00 && ver != 0xFF);
+  rfidInitOk = isValidVersion(ver);
 
-  Serial.print("RFID Firmware: 0x");
-  Serial.print(ver, HEX);
+  Serial.printf("RFID Firmware: 0x%02X", ver);
   if      (ver == 0x91 || ver == 0x92) Serial.println(" (RC522 OK)");
-  else if (ver == 0x00 || ver == 0xFF) Serial.println(" (guc-acilis bekleniyor — saglik monitoru devralacak)");
-  else                                  Serial.println(" (bilinmeyen surum — devam ediliyor)");
+  else if (isValidVersion(ver))        Serial.println(" (klon/varyant — OK)");
+  else if (ver == 0x00 || ver == 0xFF) Serial.println(" (cevap yok — saglik monitoru devralacak)");
+  else                                  Serial.println(" (GECERSIZ/GURULTU — SPI hatti sorunlu!)");
 }
 
 // ============================================================
@@ -70,8 +87,7 @@ void haltRFID() {
 //  rfidHealthy()  —  VersionReg'i okuyarak modülü doğrula
 // ============================================================
 bool rfidHealthy() {
-  byte ver = rfid.PCD_ReadRegister(rfid.VersionReg);
-  return (ver != 0x00 && ver != 0xFF);
+  return isValidVersion(rfid.PCD_ReadRegister(rfid.VersionReg));
 }
 
 // ============================================================
@@ -84,17 +100,14 @@ bool rfidHealthy() {
 // ============================================================
 void rfidEnsureHealthy() {
   byte ver = rfid.PCD_ReadRegister(rfid.VersionReg);
-  bool nowResponding = (ver != 0x00 && ver != 0xFF);
 
-  if (!nowResponding) {
-    // Chip gerçekten cevap vermiyor — yeniden başlat
-    Serial.printf("[RFID] Saglik: 0x%02X — yanit yok, yeniden baslatiliyor...\n", ver);
+  if (!isValidVersion(ver)) {
+    // Chip cevap vermiyor VEYA hattan gurultu geliyor — yeniden başlat
+    Serial.printf("[RFID] Saglik: 0x%02X — gecersiz, yeniden baslatiliyor...\n", ver);
     rfid.PCD_Init();
     delay(100);
-    rfid.PCD_AntennaOn();
-    rfid.PCD_SetAntennaGain(rfid.RxGain_max);
     byte ver2 = rfid.PCD_ReadRegister(rfid.VersionReg);
-    rfidInitOk = (ver2 != 0x00 && ver2 != 0xFF);
+    rfidInitOk = isValidVersion(ver2);
     Serial.printf("[RFID] Yeniden baslatma sonucu: 0x%02X (%s)\n",
                   ver2, rfidInitOk ? "OK" : "BASARISIZ");
     return;
@@ -105,8 +118,6 @@ void rfidEnsureHealthy() {
     Serial.printf("[RFID] Gec baslatma: 0x%02X alindi, PCD_Init uygulanıyor...\n", ver);
     rfid.PCD_Init();
     delay(100);
-    rfid.PCD_AntennaOn();
-    rfid.PCD_SetAntennaGain(rfid.RxGain_max);
     rfidInitOk = true;
     Serial.println("[RFID] Gec baslatma tamamlandi — kart okuma aktif");
   }

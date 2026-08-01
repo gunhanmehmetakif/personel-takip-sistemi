@@ -16,9 +16,9 @@ void drawInterface() {
   updateUIFrame();
 
   // Durumları kaydet — sadece değiştiğinde güncelleme için
-  lastWifiStatus  = (WiFi.status() == WL_CONNECTED);
-  lastSdStatus    = sdCardAvailable;
-  lastTimeStatus  = timeReady;
+  lastWifiStatus   = (WiFi.status() == WL_CONNECTED);
+  lastServerStatus = serverAvailable;
+  lastTimeStatus   = timeReady;
   tm ti{};
   if (timeReady && getLocalTime(&ti, 0)) {
     lastMinute = ti.tm_min;
@@ -58,24 +58,24 @@ void updateUIFrame() {
 //  checkAndUpdateDisplay()  —  loop'tan çağrılır; değiştiğinde günceller
 // ============================================================
 void checkAndUpdateDisplay() {
-  bool currentWifi = (WiFi.status() == WL_CONNECTED);
-  bool currentSd   = sdCardAvailable;
-  bool currentTime = timeReady;
+  bool currentWifi   = (WiFi.status() == WL_CONNECTED);
+  bool currentServer = serverAvailable;
+  bool currentTime   = timeReady;
 
   tm ti{};
   int currentMinute = -1;
   if (timeReady && getLocalTime(&ti, 0)) currentMinute = ti.tm_min;
 
-  bool statusChanged = (currentWifi  != lastWifiStatus  ||
-                        currentSd    != lastSdStatus    ||
-                        currentTime  != lastTimeStatus);
+  bool statusChanged = (currentWifi   != lastWifiStatus   ||
+                        currentServer != lastServerStatus ||
+                        currentTime   != lastTimeStatus);
   bool timeChanged   = (currentMinute != lastMinute && currentMinute >= 0);
 
   if (statusChanged) {
     drawStatusChips();
-    lastWifiStatus  = currentWifi;
-    lastSdStatus    = currentSd;
-    lastTimeStatus  = currentTime;
+    lastWifiStatus   = currentWifi;
+    lastServerStatus = currentServer;
+    lastTimeStatus   = currentTime;
   }
   if (timeChanged) {
     drawClockArea();
@@ -130,7 +130,7 @@ void drawStatusChips() {
 
   bool wifi = (WiFi.status() == WL_CONNECTED);
   drawStatusChip(startX,               y, chipW, chipH, "Wi-Fi",   wifi            ? "OK" : "YOK", wifi            ? COLOR_GOOD : COLOR_BAD);
-  drawStatusChip(startX + chipW + 10,  y, chipW, chipH, "SD Kart", sdCardAvailable ? "OK" : "YOK", sdCardAvailable ? COLOR_GOOD : COLOR_BAD);
+  drawStatusChip(startX + chipW + 10,  y, chipW, chipH, "Sunucu",  serverAvailable ? "OK" : "YOK", serverAvailable ? COLOR_GOOD : COLOR_BAD);
   drawStatusChip(startX+(chipW+10)*2,  y, chipW, chipH, "Saat",    timeReady       ? "OK" : "YOK", timeReady       ? COLOR_GOOD : COLOR_BAD);
 }
 

@@ -17,21 +17,17 @@
 #define GMT_OFFSET_SEC   (3L * 3600L)
 #define DST_OFFSET_SEC   0
 
-// ==================== Güvenlik / Giriş ====================
-#define PIN_CODE           "000000"          // Web arayüzü PIN kodu — değiştirin!
-#define TOKEN_VALIDITY_MS  (8UL * 3600UL * 1000UL)  // 8 saat
-#define LOGIN_MAX_ATTEMPTS 3
-#define LOGIN_BLOCK_MS     60000UL           // 3 yanlış → 60 sn bekleme
+// ==================== PC API (v3) ====================
+// http:// veya https:// olabilir. https:// ise self-signed sertifika
+// varsayılır (api_client.cpp, WiFiClientSecure::setInsecure() kullanır).
+#define API_BASE_URL     "https://192.168.1.50:3101"  // PC uygulamanızın adresi — sonda / OLMASIN!
+#define API_KEY          "CHANGE_ME_API_KEY"           // PC uygulamanızla aynı olmalı
+#define API_TIMEOUT_MS   4000UL                         // İstek zaman aşımı
 
 // ==================== Pin Tanımları ====================
 #define RST_PIN          22   // RFID Reset
 #define SS_PIN           21   // RFID SPI CS
 #define SPEAKER_PIN      25   // 8Ω 0.25W hoparlör
-#define SD_CS_PIN        13   // SD kart SPI CS
-
-// ==================== SPI Hız ====================
-#define SD_SPI_HZ        20000000UL  // SD normal hız
-#define SD_SPI_HZ_SAFE    4000000UL  // mount başarısızsa düşük hız
 
 // ==================== RFID Sağlık ====================
 #define RFID_HEALTH_MS       5000UL  // RC522 firmware kontrol aralığı (ms)
@@ -53,8 +49,5 @@
 #define COLOR_MUTED  0x8410   // Koyu gri
 #define COLOR_PANEL  0x2945   // Panel arka planı
 #define COLOR_TEXT   0xFFFF   // Beyaz (TFT_WHITE)
-
-// ==================== Web Sunucu ====================
-#define WEB_SERVER_PORT  80
 
 #endif // CONFIG_H

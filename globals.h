@@ -9,7 +9,6 @@
 #include <SPI.h>
 #include <TFT_eSPI.h>
 #include <MFRC522.h>
-#include <SD.h>
 #include <WiFi.h>
 #include <time.h>
 #include "config.h"
@@ -26,18 +25,12 @@ extern String         lastCardUID;
 extern String         lastCardType;
 extern unsigned long  lastReadTime;
 extern int            cardCount;
-extern bool           sdCardAvailable;
+extern bool           serverAvailable;
 extern bool           timeReady;
-
-// ==================== Auth / Token ====================
-extern String         authToken;
-extern unsigned long  tokenIssuedAt;   // Token verilme zamanı (overflow-safe karşılaştırma için)
-extern int            loginFails;
-extern unsigned long  loginBlockAt;    // Blok başlangıcı (overflow-safe)
 
 // ==================== Ekran Güncelleme Takibi ====================
 extern bool lastWifiStatus;
-extern bool lastSdStatus;
+extern bool lastServerStatus;
 extern bool lastTimeStatus;
 extern int  lastMinute;
 
