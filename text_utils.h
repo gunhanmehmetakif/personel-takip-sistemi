@@ -6,7 +6,7 @@
 
 #include "globals.h"
 
-// Türkçe karakterleri ASCII'ye dönüştür (TFT standart fontları için)
+// Türkçe karakterleri ASCII'ye dönüştür (seri port çıktısı için)
 String turkishToAscii(const String &in);
 
 #endif // TEXT_UTILS_H

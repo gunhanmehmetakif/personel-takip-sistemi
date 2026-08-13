@@ -6,9 +6,38 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-// ==================== WiFi ====================
-#define WIFI_SSID        "YOUR_WIFI_SSID"
-#define WIFI_PASSWORD    "YOUR_WIFI_PASSWORD"
+// ==================== WiFi / Sunucu bilgileri ====================
+// Bu dosyada Wi-Fi şifresi, sunucu adresi ve API anahtarı YOKTUR ve
+// olmamalıdır. Dördü de ilk açılışta CİHAZIN KENDİ KURULUM SAYFASINDAN
+// girilir ve ESP32'nin NVS (flash) alanında saklanır — bkz. portal.h.
+//
+// Kurulum akışı:
+//   1) Cihazda ayar yoksa kendi Wi-Fi ağını açar ("PTS-Kurulum-XXXX")
+//   2) Telefonla bu ağa bağlanılır, kurulum sayfası kendiliğinden açılır
+//   3) Etraftaki ağlar taranır, biri seçilip şifresi girilir
+//   4) Sunucu adresi ve API anahtarı girilir
+//   5) Kaydedilir; cihaz yeniden başlar ve normal çalışmaya geçer
+// Sıfırlamak için: cihaz çalışırken BOOT butonunu basılı tutun.
+
+// ==================== Kurulum Portali ====================
+// Kurulum ağının adı — sonuna MAC'in son 2 baytı eklenir: "PTS-Kurulum-A3F1"
+#define SETUP_AP_SSID_PREFIX  "PTS-Kurulum"
+// AP şifresi. WPA2 en az 8 karakter ister; 8'den kısa yazılırsa ağ
+// ŞİFRESİZ açılır (herkes kurulum sayfasına girebilir — sahada önerilmez).
+#define SETUP_AP_PASSWORD     "kurulum1234"
+
+// Fabrika ayarlarına dönüş — kartın üzerindeki BOOT/IO0 butonu.
+// DİKKAT: GPIO0 strapping pinidir; AÇILIŞ anında basılı tutulursa kart
+// bootloader'a girer. Sıfırlama yalnızca cihaz ÇALIŞIRKEN basılı tutmayla
+// yapılır (portal.cpp → setupButonTick).
+#define SETUP_BUTTON_PIN         0
+#define SETUP_RESET_HOLD_MS   3000UL   // bu kadar basılı tutulursa ayarlar silinir
+
+// Kurulumdan hemen sonraki İLK bağlantı denemesi için süre. Bu sürede
+// bağlanılamazsa (büyük ihtimalle şifre yanlış) cihaz portale geri döner.
+// Bağlantı bir kez kurulduktan sonra bu mekanizma devre dışı kalır —
+// sonraki kopmalar portali AÇMAZ.
+#define SETUP_VERIFY_MS      45000UL
 
 // ==================== NTP / Saat (Türkiye UTC+3) ====================
 #define NTP_SERVER       "pool.ntp.org"
@@ -16,38 +45,73 @@
 #define NTP_SERVER3      "time.cloudflare.com"
 #define GMT_OFFSET_SEC   (3L * 3600L)
 #define DST_OFFSET_SEC   0
+#define NTP_POLL_MS           1000UL    // "saat hazır mı" kontrol aralığı (bloklamaz)
 
-// ==================== PC API (v3) ====================
-// http:// veya https:// olabilir. https:// ise self-signed sertifika
-// varsayılır (api_client.cpp, WiFiClientSecure::setInsecure() kullanır).
-#define API_BASE_URL     "https://192.168.1.50:3101"  // PC uygulamanızın adresi — sonda / OLMASIN!
-#define API_KEY          "CHANGE_ME_API_KEY"           // PC uygulamanızla aynı olmalı
-#define API_TIMEOUT_MS   4000UL                         // İstek zaman aşımı
+// ==================== WiFi Kurtarma ====================
+// ESP32 sürücüsü kopan bağlantıyı zaten kendi başına toparlar. Aşağıdaki
+// değerler yalnızca "sürücü de toparlayamadı" durumunda devreye girer.
+#define WIFI_NUDGE_FIRST_MS   30000UL   // bu kadar kopuk kalırsa ilk müdahale
+#define WIFI_NUDGE_MAX_MS    300000UL   // müdahale aralığı üst sınırı (5 dk)
 
-// ==================== Pin Tanımları ====================
-#define RST_PIN          22   // RFID Reset
-#define SS_PIN           21   // RFID SPI CS
-#define SPEAKER_PIN      25   // 8Ω 0.25W hoparlör
+// ==================== PC API ====================
+// Sunucu adresi ve API anahtarı KURULUM PORTALİNDEN girilir (yukarı bakın),
+// bu dosyada tutulmaz.
+// Adres http:// veya https:// olabilir; protokol adresin kendisinden seçilir
+// (api_client.cpp). https:// ise self-signed sertifika varsayılır
+// (setInsecure() — sertifika DOĞRULANMAZ, kimlik doğrulama X-API-Key ile).
+// ÖNERİ: yerel ağda düz http:// kullanın. ESP32'de RSA-2048 TLS el sıkışması
+// 1.5–3 sn sürer ve aralıklı "sunucuya ulaşılamıyor" hatasının ana sebebidir.
 
-// ==================== RFID Sağlık ====================
-#define RFID_HEALTH_MS       5000UL  // RC522 firmware kontrol aralığı (ms)
+// ---- Zaman aşımları: bir isteğin ÜÇ ayrı aşaması var, üçü de ayrı ayarlanır ----
+#define API_CONNECT_TIMEOUT_MS   4000UL   // TCP bağlantı   → http.setConnectTimeout()
+#define API_TIMEOUT_MS           6000UL   // yanıt okuma    → http.setTimeout()
+#define API_HANDSHAKE_TIMEOUT_S  8        // TLS el sıkışma → client.setHandshakeTimeout()
+// !!! setHandshakeTimeout() SANİYE alır, milisaniye DEĞİL (çekirdek içinde *1000
+//     yapılıyor). Varsayılanı 120 sn'dir; ayarlanmazsa takılan bir el sıkışma
+//     ana döngüyü 2 dakika bloklar. Buraya 8000 yazılırsa 8000 SANİYE olur.
 
-// İsteğe bağlı LED pinleri (-1 = devre dışı)
-#define LED_GREEN_PIN    -1
-#define LED_RED_PIN      -1
+#define HEALTH_TIMEOUT_MS        3000UL   // /health için daha kısa bütçe
+#define HEALTH_INTERVAL_MS       30000UL  // /health kontrol aralığı
 
-// ==================== Admin / Özel UID'ler ====================
-#define ADMIN_UIDS_COUNT  2
-// ADMIN_UIDS listesi globals.cpp içinde tanımlanır — kendi kart UID'lerinizi girin.
+// ============================================================
+//  Pin Tanımları (v4 — PN532 + LED + hoparlör, TFT ekran YOK)
+// ============================================================
+// DİKKAT: 21/22 artık I2C hattıdır. Eski RC522 modülü bu pinlere bağlı
+// kalırsa I2C'yi bozar — modül karttan SÖKÜLMELİDİR.
+#define LED_RED_PIN        33   // Kırmızı LED
+#define LED_GREEN_PIN      25   // Yeşil LED
+#define SPEAKER_PIN        27   // 8Ω 0.25W hoparlör — LEDC donanım PWM
 
-// ==================== Renkler & Tema (TFT 16-bit) ====================
-#define COLOR_BG     0x1868   // Koyu lacivert arka plan
-#define COLOR_ACCENT 0x07FF   // Parlak mavi vurgu
-#define COLOR_GOOD   0x07E0   // Parlak yeşil
-#define COLOR_WARN   0xFFE0   // Turuncu sarı
-#define COLOR_BAD    0xF800   // Parlak kırmızı
-#define COLOR_MUTED  0x8410   // Koyu gri
-#define COLOR_PANEL  0x2945   // Panel arka planı
-#define COLOR_TEXT   0xFFFF   // Beyaz (TFT_WHITE)
+// PN532 — I2C modu. SDA/SCL, ESP32'nin Wire varsayılanlarıdır (21 / 22)
+// ve Adafruit_PN532::begin() içinde Wire.begin() ile açılır.
+#define PN532_IRQ_PIN       2   // PN532 IRQ  — kütüphane "veri hazır mı" için okur
+#define PN532_RESET_PIN     3   // PN532 RSTO — begin() içinde sürülür
+// NOT: GPIO3 = U0RXD. Kütüphane bu pini OUTPUT yapıp sürdüğü için seri porttan
+// ESP32'ye veri GÖNDERİLEMEZ. Serial.print() çıkışı ve kod yükleme etkilenmez;
+// kod seri girdi okumuyor. İleride seri girdi gerekirse bu pini boştaki bir
+// GPIO'ya (ör. 32) taşıyın.
+// NOT: GPIO2 strapping pinidir. Yükleme aralıklı başarısız olursa ilk şüpheli
+// budur — IRQ hattını GPIO35'e (input-only) taşımak çözer.
+
+// ==================== Hoparlör (LEDC donanım PWM) ====================
+// ESP32 Arduino core 3.x API'si: ledcAttach(pin, frekans, cozunurluk)
+#define SPEAKER_PWM_RES     8   // bit
+#define SPEAKER_DUTY       70   // 0-255 — ses seviyesi (255 = en yüksek)
+
+// ==================== NFC / Kart Okuma ====================
+#define NFC_POLL_MS       120UL   // kart tarama aralığı
+#define NFC_READ_TIMEOUT   60     // readPassiveTargetID() zaman aşımı (ms).
+                                  // Bu süre kadar BLOKLAR — LED deseni takılmasın
+                                  // diye kısa tutuldu.
+#define NFC_HEALTH_MS   10000UL   // PN532 firmware kontrol aralığı
+#define CARD_REPEAT_MS   3000UL   // aynı kart bu süre içinde tekrar işlenmez.
+                                  // Kart okuyucunun üstünde durduğu sürece pencere
+                                  // ilerletilir; yani bırakıp tekrar okutmak gerekir.
+
+// ==================== Durum Bildirimi ====================
+// 1 yapılırsa sistem durumu her değiştiğinde (WiFi/sunucu kopması, geri gelmesi)
+// tek seferlik bir bip çalar. Varsayılan 0 — bekleme durumları SESSİZDİR, sadece
+// LED yanıp söner; ses yalnızca kart okuma olaylarında çıkar.
+#define STATUS_CHANGE_BEEP  0
 
 #endif // CONFIG_H

@@ -1,124 +1,114 @@
 // ============================================================
-//  rfid.cpp  —  RFID Modülü Implementasyonu
+//  rfid.cpp  —  PN532 NFC Okuyucu Modülü Implementasyonu
 // ============================================================
 #include "rfid.h"
 
-// Açılışta PCD_Init başarılı oldu mu?
-// false ise sağlık monitörü chip hazır olunca tam init uygular.
-static bool rfidInitOk = false;
-
-// ============================================================
-//  isValidVersion()  —  VersionReg gercek bir chip surumu mu?
-//
-//  ÖNEMLİ: Eskiden "0x00 ve 0xFF değilse sağlıklı" deniyordu. Bu
-//  yüzden SPI hattındaki gürültüden gelen 0x80 / 0x10 gibi anlamsız
-//  değerler "OK" sayılıyor ve sistem kart okuyamazken "kart okuma
-//  aktif" yazıyordu. Artık sadece BİLİNEN sürümler kabul edilir.
-// ============================================================
-static bool isValidVersion(byte ver) {
-  return (ver == 0x91 || ver == 0x92 ||   // Gerçek MFRC522 v1.0 / v2.0
-          ver == 0x88 ||                   // Fudan FM17522 klonu
-          ver == 0x90 ||                   // Sürüm 0.0
-          ver == 0xB2);                    // Bilinen varyant
-}
-
-// ============================================================
-//  initRFID()  —  SPI + MFRC522 başlat (setup'ta bir kez)
-// ============================================================
-void initRFID() {
-  rfid.PCD_Init();
-  delay(100);
-  // NOT: PCD_SetAntennaGain(RxGain_max) bilerek cagrilmiyor - bu
-  // modulde SPI okumalarini kararsizlastirip rastgele/gecersiz
-  // VersionReg degerlerine yol aciyordu. PCD_Init() zaten anteni
-  // varsayilan kazancla acik birakir.
-
-  byte ver = rfid.PCD_ReadRegister(rfid.VersionReg);
-  rfidInitOk = isValidVersion(ver);
-
-  Serial.printf("RFID Firmware: 0x%02X", ver);
-  if      (ver == 0x91 || ver == 0x92) Serial.println(" (RC522 OK)");
-  else if (isValidVersion(ver))        Serial.println(" (klon/varyant — OK)");
-  else if (ver == 0x00 || ver == 0xFF) Serial.println(" (cevap yok — saglik monitoru devralacak)");
-  else                                  Serial.println(" (GECERSIZ/GURULTU — SPI hatti sorunlu!)");
-}
+static unsigned long s_sonTarama = 0;
+static unsigned long s_sonSaglik = 0;
 
 // ============================================================
 //  formatUID()  —  Byte dizisini "CE6D7900" formatına çevir
+//
+//  KRİTİK: AYRAÇSIZ ve BÜYÜK HARF. PC uygulamasındaki personel tablosu
+//  ve tüm geçmiş kayıtlar bu formatta; ayraçlı ("CE:6D:79:00") yazılırsa
+//  hiçbir kart tanınmaz. v3'teki MFRC522 sürümüyle birebir aynı çıktı.
 // ============================================================
-String formatUID(const MFRC522 &reader) {
+static String formatUID(const uint8_t* uid, uint8_t len) {
   String s;
-  s.reserve(reader.uid.size * 2);
-  for (byte i = 0; i < reader.uid.size; i++) {
-    byte b = reader.uid.uidByte[i];
-    if (b < 0x10) s += '0';
-    s += String(b, HEX);
+  s.reserve(len * 2);
+  for (uint8_t i = 0; i < len; i++) {
+    if (uid[i] < 0x10) s += '0';
+    s += String(uid[i], HEX);
   }
   s.toUpperCase();
   return s;
 }
 
 // ============================================================
-//  getCardType()  —  PICC tipini okunabilir stringe çevir
+//  initNFC()  —  I2C + PN532 başlat (setup'ta bir kez)
 // ============================================================
-String getCardType(MFRC522::PICC_Type piccType) {
-  switch (piccType) {
-    case MFRC522::PICC_TYPE_MIFARE_MINI:    return "MIFARE Mini";
-    case MFRC522::PICC_TYPE_MIFARE_1K:      return "MIFARE 1KB";
-    case MFRC522::PICC_TYPE_MIFARE_4K:      return "MIFARE 4KB";
-    case MFRC522::PICC_TYPE_MIFARE_UL:      return "MIFARE Ultralight";
-    case MFRC522::PICC_TYPE_MIFARE_PLUS:    return "MIFARE Plus";
-    case MFRC522::PICC_TYPE_MIFARE_DESFIRE: return "MIFARE DESFire";
-    case MFRC522::PICC_TYPE_TNP3XXX:        return "TNP3XXX";
-    case MFRC522::PICC_TYPE_NOT_COMPLETE:   return "Incomplete";
-    default:                                return "Bilinmeyen";
+bool initNFC() {
+  nfc.begin();   // Wire.begin() + RESET darbesi bu çağrının içindedir
+
+  uint32_t ver = nfc.getFirmwareVersion();
+  if (!ver) {
+    nfcOk = false;
+    Serial.println("[NFC] PN532 bulunamadi! (kablolama / I2C adresi)");
+    return false;
   }
+
+  Serial.printf("[NFC] PN5%02X hazir — firmware %d.%d\n",
+                (unsigned)((ver >> 24) & 0xFF),
+                (int)((ver >> 16) & 0xFF), (int)((ver >> 8) & 0xFF));
+
+  nfc.SAMConfig();   // normal okuyucu moduna al
+  nfcOk = true;
+  return true;
 }
 
 // ============================================================
-//  haltRFID()  —  Kart oturumunu kapat (çift okuma önle)
+//  nfcReadUID()  —  Kart tara (NFC_READ_TIMEOUT kadar bloklar)
 // ============================================================
-void haltRFID() {
-  rfid.PICC_HaltA();
-  rfid.PCD_StopCrypto1();
+bool nfcReadUID(String &uidOut) {
+  if (!nfcOk) return false;
+
+  const unsigned long now = millis();
+  if (now - s_sonTarama < NFC_POLL_MS) return false;
+  s_sonTarama = now;
+
+  uint8_t uid[7] = {0};
+  uint8_t len    = 0;
+  if (!nfc.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, NFC_READ_TIMEOUT)) return false;
+  if (len == 0) return false;
+
+  const String s = formatUID(uid, len);
+
+  // Çift okuma önleme. Kart okuyucunun üstünde durduğu sürece her
+  // taramada pencere ilerletilir; yani bekleyen bir kart CARD_REPEAT_MS
+  // sonra ikinci kez kaydedilmez — kartın kaldırılması gerekir.
+  if (s == lastCardUID && (now - lastReadTime) < CARD_REPEAT_MS) {
+    lastReadTime = now;
+    return false;
+  }
+
+  lastCardUID  = s;
+  lastReadTime = now;
+  uidOut       = s;
+  return true;
 }
 
 // ============================================================
-//  rfidHealthy()  —  VersionReg'i okuyarak modülü doğrula
-// ============================================================
-bool rfidHealthy() {
-  return isValidVersion(rfid.PCD_ReadRegister(rfid.VersionReg));
-}
-
-// ============================================================
-//  rfidEnsureHealthy()  —  Periyodik sağlık kontrolü ve kurtarma
+//  nfcHealthTick()  —  Periyodik sağlık kontrolü ve kurtarma
 //
-//  İki senaryo yönetilir:
-//  1. Açılışta chip hazır değildi (rfidInitOk=false): chip şimdi
-//     cevap veriyorsa tam PCD_Init uygulanır.
-//  2. Chip SPI hattında cevap vermiyor (0x00/0xFF): reinit dene.
+//  Modül cevap vermiyorsa getFirmwareVersion() zaman aşımına kadar
+//  (~1 sn) ve kurtarma denemesindeki begin() de (~0.5 sn) bloklar.
+//  Bu yüzden aralık NFC_HEALTH_MS = 10 sn: arıza sırasında yeşil uyarı
+//  deseni 10 saniyede bir kısa süre duraksar, sağlıklı durumda ise
+//  kontrol milisaniyeler sürer.
 // ============================================================
-void rfidEnsureHealthy() {
-  byte ver = rfid.PCD_ReadRegister(rfid.VersionReg);
+void nfcHealthTick() {
+  const unsigned long now = millis();
+  if (now - s_sonSaglik < NFC_HEALTH_MS) return;
+  s_sonSaglik = now;
 
-  if (!isValidVersion(ver)) {
-    // Chip cevap vermiyor VEYA hattan gurultu geliyor — yeniden başlat
-    Serial.printf("[RFID] Saglik: 0x%02X — gecersiz, yeniden baslatiliyor...\n", ver);
-    rfid.PCD_Init();
-    delay(100);
-    byte ver2 = rfid.PCD_ReadRegister(rfid.VersionReg);
-    rfidInitOk = isValidVersion(ver2);
-    Serial.printf("[RFID] Yeniden baslatma sonucu: 0x%02X (%s)\n",
-                  ver2, rfidInitOk ? "OK" : "BASARISIZ");
+  if (nfc.getFirmwareVersion()) {
+    if (!nfcOk) {
+      Serial.println("[NFC] Modul tekrar cevap veriyor — yapilandiriliyor");
+      nfc.SAMConfig();
+      nfcOk = true;
+    }
     return;
   }
 
-  if (!rfidInitOk) {
-    // Chip açılışta hazır değildi, şimdi hazır — tam konfigürasyon yükle
-    Serial.printf("[RFID] Gec baslatma: 0x%02X alindi, PCD_Init uygulanıyor...\n", ver);
-    rfid.PCD_Init();
-    delay(100);
-    rfidInitOk = true;
-    Serial.println("[RFID] Gec baslatma tamamlandi — kart okuma aktif");
+  if (nfcOk) Serial.println("[NFC] Cevap yok — yeniden baslatiliyor...");
+  nfcOk = false;
+
+  nfc.begin();
+  if (nfc.getFirmwareVersion()) {
+    nfc.SAMConfig();
+    nfcOk = true;
+    Serial.println("[NFC] Kurtarma basarili — kart okuma aktif");
+  } else {
+    Serial.println("[NFC] Kurtarma basarisiz — kablolamayi kontrol edin");
   }
 }

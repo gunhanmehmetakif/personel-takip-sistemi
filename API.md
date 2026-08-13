@@ -1,8 +1,10 @@
-# PC Uygulaması API Sözleşmesi (v3)
+# PC Uygulaması API Sözleşmesi
 
 ESP32 (RFID okuyucu), her kart okumasında yerel ağdaki PC uygulamanıza HTTP isteği atar. Bu doküman, PC uygulamasının uyması gereken istek/yanıt formatını tanımlar. Dil/framework fark etmez (Flask, Express, .NET, vb.) — tek şart burada tanımlanan HTTP sözleşmesine uymak.
 
 ESP32 tarafı `api_client.cpp` / `api_client.h` içinde uygulanmıştır.
+
+> Sözleşme v3'te tanımlandı ve **v4'te değişmedi** — mevcut PC uygulamanız olduğu gibi çalışmaya devam eder. v4'te değişen tek şey ESP32'nin sonucu nasıl gösterdiğidir: TFT ekran kaldırıldı, geri bildirim iki LED ve hoparlörle veriliyor (bkz. [`README.md`](README.md) → Durum Dili).
 
 ## Sorumluluk Dağılımı
 
@@ -14,7 +16,15 @@ v2'de SD kartta tutulan aşağıdaki iş mantığının tamamı artık **PC uygu
 - Doğum günü kontrolü (bugünün tarihi personelin doğum gününe denk geliyor mu)
 - Kayıtların kalıcı olarak tutulması (veritabanı, dosya, vb.)
 
-ESP32 hiçbir veri saklamaz; sadece kart okur, PC'ye sorar, sonucu ekranda/sesle/LED'le gösterir.
+ESP32 hiçbir veri saklamaz; sadece kart okur, PC'ye sorar, sonucu LED ve sesle bildirir.
+
+## Taşıma (HTTP / HTTPS)
+
+ESP32 hem `http://` hem `https://` ile çalışır; protokol `config.h`'deki `API_BASE_URL`'in şemasına bakılarak otomatik seçilir, başka hiçbir yer değişmez.
+
+**Yerel ağda düz `http://` önerilir.** ESP32'de RSA-2048 TLS el sıkışması 1.5–3 saniye sürer (PC'de ~20 ms) ve her istekte sıfırdan yapılır; bu hem aralıklı zaman aşımlarına hem de heap parçalanmasına yol açar. Düz HTTP'de aynı istek ~5 ms sürer.
+
+`https://` kullanılırsa sertifika **doğrulanmaz** (`setInsecure()`) — kimlik doğrulama her iki durumda da aşağıdaki API anahtarıyla yapılır.
 
 ## Kimlik Doğrulama
 
@@ -28,13 +38,15 @@ PC uygulaması bu değeri kontrol etmeli, eşleşmiyorsa `401` dönmelidir (ESP3
 
 ## `GET /api/v1/health`
 
-Canlılık kontrolü. ESP32 bunu WiFi'ye bağlıyken periyodik olarak (yaklaşık 20 saniyede bir) ve açılışta bir kez çağırır; sonucu ekrandaki "Sunucu" durum çipinde gösterir.
+Canlılık kontrolü. ESP32 bunu WiFi'ye bağlıyken periyodik olarak (`HEALTH_INTERVAL_MS`, varsayılan 30 saniye) ve açılışta bir kez çağırır. Başarısız olursa cihaz bekleme durumunu "sunucu yok"a çevirir ve kırmızı LED'i 2'şerli gruplar hâlinde yanıp söndürmeye başlar.
+
+Başarılı bir `/scan` isteği sayacı sıfırlar — okuma sunucunun ayakta olduğunu zaten kanıtladığı için hemen ardından ayrıca yoklama yapılmaz.
 
 **Yanıt:** Herhangi bir gövde ile `200 OK`. Gövde içeriği ESP32 tarafından okunmaz/kullanılmaz.
 
 ## `POST /api/v1/scan`
 
-Her RFID kart okumasında (admin kartları hariç) çağrılır.
+Her RFID kart okumasında çağrılır. (v3'teki "admin kartı" istisnası v4'te kaldırıldı — IP'yi gösterecek ekran kalmadığı için o kartlar da normal personel kartı gibi buraya sorulur.)
 
 **İstek:**
 
@@ -59,9 +71,9 @@ Bilinen ve yetkili personel:
   "birthday": false
 }
 ```
-- `name`: Personelin adı (Türkçe karakterler UTF-8 olarak gönderilebilir — ESP32 TFT ekran için ASCII'ye çevirir)
-- `action`: `"giris"` veya `"cikis"` — bu personelin bugünkü kaçıncı okutması olduğuna göre PC belirler (tek=giriş, çift=çıkış)
-- `birthday`: `true` ise ESP32 doğum günü kutlama animasyonu gösterir
+- `name`: Personelin adı (Türkçe karakterler UTF-8 olarak gönderilebilir — ESP32 seri port çıktısı için ASCII'ye çevirir). v4'te ekran olmadığı için isim yalnızca seri monitörde görünür; LED/ses geri bildirimi isme bağlı değildir
+- `action`: `"giris"` veya `"cikis"` — bu personelin bugünkü kaçıncı okutması olduğuna göre PC belirler (tek=giriş, çift=çıkış). ESP32 giriş için yeşili sabit yakar, çıkış için 2 kez yakıp söndürür
+- `birthday`: `true` ise ESP32 doğum günü kutlaması yapar (yeşil 6 flaş + kutlama melodisi) ve giriş/çıkış geri bildiriminin yerini alır
 
 Bilinen ama yetkisi olmayan (işten çıkarılmış) personel:
 ```json
@@ -77,15 +89,27 @@ Sistemde kayıtlı olmayan kart:
 
 ## Hata Davranışı
 
-ESP32, `/api/v1/scan` isteği için:
-- `200` dışında bir HTTP kodu alırsa, **veya**
-- bağlantı kurulamazsa / zaman aşımına uğrarsa (varsayılan 4 saniye, `config.h`'de `API_TIMEOUT_MS`)
+Bir isteğin üç aşaması ayrı ayrı sınırlanır (`config.h`):
 
-...ekranda **"Sunucuya Ulaşılamıyor"** gösterir, hata sesi çalar ve **o okumayı hiçbir şekilde kaydetmez** (ESP32 tarafında tampon/yeniden deneme yoktur — bilinçli bir tasarım kararı). PC uygulaması çevrimdışıyken yapılan okumalar kalıcı olarak kaybolur.
+| Aşama | Sabit | Varsayılan |
+|---|---|---|
+| TCP bağlantı | `API_CONNECT_TIMEOUT_MS` | 4000 ms |
+| Yanıt okuma | `API_TIMEOUT_MS` | 6000 ms |
+| TLS el sıkışma (yalnız `https://`) | `API_HANDSHAKE_TIMEOUT_S` | 8 **saniye** |
+
+ESP32, `/api/v1/scan` isteği için `200` dışında bir kod alırsa veya zaman aşımına uğrarsa **kırmızı LED'i 3 kez yakıp söndürür**, hata sesi çalar ve **o okumayı kaydetmez**. Bu durumda yeşil LED kesinlikle yanmaz — cihazda yeşil yalnızca kabul edilmiş bir okuma demektir.
+
+### Yeniden deneme ve mükerrer kayıt
+
+ESP32, `/scan` isteğini **yalnızca sunucuya hiç ulaşmadığı kesin olan** hatalarda bir kez tekrar dener (bağlantı kurulamadı / header gönderilemedi / bağlantı yok). Yanıt okuma zaman aşımı veya bağlantının kopması durumunda **tekrar denemez**, çünkü sunucu isteği işlemiş olabilir ve tekrar göndermek personele ikinci bir giriş/çıkış kaydı yazdırır.
+
+> PC uygulaması ileride aynı isteği iki kez işlememe (idempotency) desteği eklerse — örneğin istek gövdesine bir `request_id` alanı — bu kısıt kaldırılıp her hatada tekrar denenebilir. Şu anki sözleşmede böyle bir alan yoktur.
+
+Sunucu çevrimdışıyken yapılan okumalar kalıcı olarak kaybolur; ESP32 tarafında tampon yoktur (bilinçli tasarım kararı). v4'te kullanıcı bu durumu bekleme desenindeki kırmızı çift flaştan anlar — yani kart okutmadan önce sunucunun kapalı olduğu görülebilir.
 
 ## Örnek Akış
 
 1. Personel kartını okutur
 2. ESP32 → `POST /api/v1/scan {"uid":"A1B2C3D4","timestamp":"..."}`
 3. PC: UID'yi personel tablosunda arar → bulundu, yetkili → bugünkü kayıt sayısını kontrol eder (örn. bu 1. okuma) → yeni bir giriş kaydı oluşturur → `{"status":"ok","name":"Ahmet Yılmaz","action":"giris","birthday":false}` döner
-4. ESP32 ekranda "Hoş geldiniz / Ahmet Yılmaz" gösterir
+4. ESP32 yeşil LED'i 1,2 saniye yakar, "doğru" sesini çalar ve seri porta "Hos geldiniz: Ahmet Yilmaz" yazar

@@ -5,7 +5,7 @@
 
 // ============================================================
 //  turkishToAscii()  —  UTF-8 Türkçe karakterleri ASCII'ye çevir
-//  (TFT_eSPI standart fontlar Türkçe harf içermez)
+//  (bazı seri monitörler UTF-8'i bozuk gösterir; isim loglarında kullanılır)
 // ============================================================
 String turkishToAscii(const String &in) {
   String out;

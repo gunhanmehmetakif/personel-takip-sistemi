@@ -29,11 +29,6 @@ config.h
 wifi_config.h
 secrets.h
 
-# Personel / kayıt verileri (hassas bilgiler)
-Personeller.txt
-kayitlar/
-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].txt
-
 # SD Card test files (eger test icin kullaniyorsaniz — extras/sd_tani)
 test_*.txt
 

@@ -5,22 +5,25 @@
 #define WIFI_HELPER_H
 
 #include "globals.h"
-#include "display.h"   // showStatus() için
 
-// WiFi bağlantısı kur (zaman aşımı ms)
+// setup()'ta bir kez çağrılır: olay dinleyicilerini kurar, bağlanır ve en fazla
+// timeoutMs kadar bekler. Bağlantının SÜRDÜRÜLMESİ burada değil — sürücünün
+// kendi otomatik yeniden bağlanmasında ve maintainConnectivity()'de.
 bool connectWiFi(uint32_t timeoutMs = 15000);
 
-// NTP senkronu
-bool setupTime();
+// NTP senkronunu başlatır ve açılışta kısa süre bekler. Senkron arka planda
+// (SNTP) devam ettiği için loop'ta beklemeye gerek yoktur.
+bool setupTime(uint32_t timeoutMs = 6000);
 
 // loop'tan çağrılır — WiFi/NTP/PC sunucu bağlantısını non-blocking sürdür
 void maintainConnectivity();
 
-// Tarih/saat yardımcıları
-String twoDigits(int v);
-String dateYYYYMMDD(const tm &ti);   // "2025-03-22"
-String dateDDMMYYYY(const tm &ti);   // "22.03.2025"
-String timeHHMM(const tm &ti);       // "08:45"
+// Sunucuyla temas kurulduğunda çağrılır — periyodik /health kontrolünü
+// HEALTH_INTERVAL_MS kadar öteler. Başarılı bir kart okuması sunucunun
+// ayakta olduğunu zaten kanıtlar; ayrıca yoklamak gereksiz istek demektir.
+void deferHealthCheck();
+
+// Tarih/saat yardımcısı
 String isoTimestamp(const tm &ti);   // "2026-07-31T14:23:11+03:00" — PC API'sine gönderilir
 
 #endif // WIFI_HELPER_H
