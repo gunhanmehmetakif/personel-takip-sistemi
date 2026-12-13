@@ -19,7 +19,7 @@ Personel kartını okutur, cihaz onu karşılar, giriş/çıkış kaydı tutulur
 | v2 | 2026-07 | Modüler kod, TFT ekran, SD kart | ESP32'nin kendi PIN korumalı web paneli: günlük ve aylık tablo, personel ekleme/silme, kayıt düzeltme. pts uçları geriye uyumluluk için durmaya devam etti. Panelin HTML/JS dosyaları SD kartta olduğu için repoda yok. | [etiket `v2`](https://github.com/gunhanmehmetakif/personel-takip-sistemi/tree/v2) |
 | v3 | 2026-08 | v2 donanımı, SD kart kaldırıldı | Cihaz kayıt tutmaz. Her okutmada yerel ağdaki PC uygulamasına HTTP isteği atar, kayıt orada tutulur ([`API.md`](API.md)). | [etiket `v3`](https://github.com/gunhanmehmetakif/personel-takip-sistemi/tree/v3) |
 | v4-v5 (bu dal) | 2026-08 | Ekran kaldırıldı; PN532 (I2C), iki LED, hoparlör | v3 ile aynı API. Ekranın yerini LED/ses durum dili aldı; Wi-Fi ve sunucu bilgileri kurulum portalından girilir. | [etiket `v5`](https://github.com/gunhanmehmetakif/personel-takip-sistemi/tree/v5) / `main` |
-| Yeni nesil | 2026-11 | JC4827W543 dokunmatik ekran, PN532, QR | Çevrimdışı kuyruk ve panel bağlantısı. Ayrı bir repoda (`personel-takip-cihaz`) geliştiriliyor, yakında. | yakında |
+| Yeni nesil | 2026-11 | JC4827W543 dokunmatik ekran, PN532, QR | Çevrimdışı kuyruk ve panel bağlantısı. Ayrı repoda: [personel-takip-cihaz](https://github.com/gunhanmehmetakif/personel-takip-cihaz). | [personel-takip-cihaz](https://github.com/gunhanmehmetakif/personel-takip-cihaz) |
 
 <p align="center">
   <img src="docs/vitrin/urun-v1.jpg" alt="v1 cihaz" width="380">
@@ -186,7 +186,7 @@ docs/surumler/       Sürüm görselleri
 </table>
 
 - **PC uygulaması (v3-v5 cihazın bağlandığı entegrasyon sunucusu):** Kodbox entegrasyon projesinin parçası, yakında.
-- **Yeni nesil cihaz** (`personel-takip-cihaz`): dokunmatik ekran, kart + QR, çevrimdışı kuyruk; yakında.
+- **Yeni nesil cihaz** ([personel-takip-cihaz](https://github.com/gunhanmehmetakif/personel-takip-cihaz)): dokunmatik ekran, kart + QR, çevrimdışı kuyruk, 3D baskı kasa.
 
 ## Lisans
 
