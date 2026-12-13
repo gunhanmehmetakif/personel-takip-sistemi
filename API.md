@@ -4,7 +4,7 @@ ESP32 (RFID okuyucu), her kart okumasında yerel ağdaki PC uygulamanıza HTTP i
 
 ESP32 tarafı `api_client.cpp` / `api_client.h` içinde uygulanmıştır.
 
-> Sözleşme v3'te tanımlandı ve **v4'te değişmedi** — mevcut PC uygulamanız olduğu gibi çalışmaya devam eder. v4'te değişen tek şey ESP32'nin sonucu nasıl gösterdiğidir: TFT ekran kaldırıldı, geri bildirim iki LED ve hoparlörle veriliyor (bkz. [`README.md`](README.md) → Durum Dili).
+> Sözleşme v3'te tanımlandı; **v4 ve v5'te değişmedi**, mevcut PC uygulaması olduğu gibi çalışır. v4'te TFT ekran kaldırıldı, geri bildirim iki LED ve hoparlörle verilir (bkz. [`README.md`](README.md)). v5'te sunucu adresi ve API anahtarı kaynak koddan çıktı: cihazın kurulum portalından girilir ve cihazda (NVS) saklanır.
 
 ## Sorumluluk Dağılımı
 
@@ -20,7 +20,7 @@ ESP32 hiçbir veri saklamaz; sadece kart okur, PC'ye sorar, sonucu LED ve sesle 
 
 ## Taşıma (HTTP / HTTPS)
 
-ESP32 hem `http://` hem `https://` ile çalışır; protokol `config.h`'deki `API_BASE_URL`'in şemasına bakılarak otomatik seçilir, başka hiçbir yer değişmez.
+ESP32 hem `http://` hem `https://` ile çalışır; protokol kurulum portalında girilen sunucu adresinin şemasına bakılarak otomatik seçilir, başka hiçbir yer değişmez.
 
 **Yerel ağda düz `http://` önerilir.** ESP32'de RSA-2048 TLS el sıkışması 1.5–3 saniye sürer (PC'de ~20 ms) ve her istekte sıfırdan yapılır; bu hem aralıklı zaman aşımlarına hem de heap parçalanmasına yol açar. Düz HTTP'de aynı istek ~5 ms sürer.
 
@@ -31,7 +31,7 @@ ESP32 hem `http://` hem `https://` ile çalışır; protokol `config.h`'deki `AP
 Her istekte şu header gönderilir:
 
 ```
-X-API-Key: <config.h içindeki API_KEY>
+X-API-Key: <kurulum portalında girilen API anahtarı>
 ```
 
 PC uygulaması bu değeri kontrol etmeli, eşleşmiyorsa `401` dönmelidir (ESP32 bunu genel bağlantı hatası olarak yorumlar — bkz. "Hata Davranışı").

@@ -1,92 +1,95 @@
-# 📇 RFID Personel Takip Sistemi (PTS) — v4
+# RFID Personel Takip Sistemi
 
-ESP32 tabanlı NFC/RFID kart okuyucu. Kart okunduğunda yerel ağdaki bir **PC uygulamasına** HTTP isteği atar; personel eşleştirme, yetki kontrolü, günlük giriş/çıkış sayacı, doğum günü kontrolü ve kayıtların kalıcı tutulması PC uygulamasında yapılır. ESP32 sadece kart okuma + **LED/ses geri bildirimi** sağlayan bir istemcidir — kendi başına hiçbir veri saklamaz.
+Personelin kartını okutunca ışık ve sesle karşılayan, giriş/çıkış kaydını yerel ağdaki PC uygulamasına ileten ESP32 tabanlı, ekransız RFID cihazı.
 
-> **v4'te ne değişti:** TFT ekran tamamen kaldırıldı, okuyucu **RC522 (SPI) yerine PN532 (I2C)** oldu. Ekranın taşıdığı bütün bilgi artık **iki LED'in renk + ritim diline** sıkıştırıldı. Buna bağlı olarak hem LED hem ses motoru yeniden yazıldı: ikisi de artık bloklamıyor (v3'te bir hata sesi ana döngüyü yarım saniye durduruyordu). Admin kartı özelliği kaldırıldı — IP'yi gösterecek ekran kalmadı.
->
-> Önceki sürümler: `v1` (tek dosyalık, I2C LCD), `v2` (modüler, SD kart + web arayüzü), `v3` (SD kart kaldırıldı, veri işleme PC uygulamasına taşındı — bkz. [`API.md`](API.md)).
+![ESP32](https://img.shields.io/badge/ESP32-000000?logo=espressif&logoColor=white)
+![Arduino](https://img.shields.io/badge/Arduino-00979D?logo=arduino&logoColor=white)
+![PN532](https://img.shields.io/badge/NFC-PN532-blue)
+![Lisans](https://img.shields.io/badge/Lisans-MIT-green)
 
-## 🚦 Durum Dili — LED ve Ses
+## Cihazın hikâyesi
 
-Ekran olmadığı için **cihazın söylediği her şey burada**. Tanımların tek kaynağı [`status.cpp`](status.cpp).
+Personel kartını okutur, cihaz onu karşılar, giriş/çıkış kaydı tutulur. Bu fikir birkaç sürümde farklı biçimlerde çalıştı; bu depodaki kod en güncel olan v4-v5'tir.
 
-> **Temel kural: 🔴 kırmızı = sorun, 🟢 yeşil = olumlu sonuç.** Hiçbir hata sinyalinde yeşil yanmaz — bir hatada yeşil görmek "başarılı" diye okunur ve yanıltır. Hatalar birbirinden yalnızca **flaş sayısı ve ritimle** ayrışır.
+| Sürüm | Tarih | Donanım | Kayıtlar nerede tutulur / gösterilir | Kod |
+|---|---|---|---|---|
+| v1 | 2026-01 | ESP32, MFRC522, 2x16 I2C LCD, LED, buzzer | Kayıtlar cihazda günlük dosyalar olarak durur. Bilgisayardaki [pts](https://github.com/gunhanmehmetakif/pts) masaüstü programı bunları çeker (`/dosya_listesi`, `/dosya_icerik`, `/personeller`, `/upload` uçları). | [etiket `v1`](https://github.com/gunhanmehmetakif/personel-takip-sistemi/tree/v1) |
+| v2 | 2026-07 | Modüler kod, TFT ekran, SD kart | ESP32'nin kendi PIN korumalı web paneli: günlük ve aylık tablo, personel ekleme/silme, kayıt düzeltme. pts uçları geriye uyumluluk için durmaya devam etti. Panelin HTML/JS dosyaları SD kartta olduğu için repoda yok. | [etiket `v2`](https://github.com/gunhanmehmetakif/personel-takip-sistemi/tree/v2) |
+| v3 | 2026-08 | v2 donanımı, SD kart kaldırıldı | Cihaz kayıt tutmaz. Her okutmada yerel ağdaki PC uygulamasına HTTP isteği atar, kayıt orada tutulur ([`API.md`](API.md)). | [etiket `v3`](https://github.com/gunhanmehmetakif/personel-takip-sistemi/tree/v3) |
+| v4-v5 (bu dal) | 2026-08 | Ekran kaldırıldı; PN532 (I2C), iki LED, hoparlör | v3 ile aynı API. Ekranın yerini LED/ses durum dili aldı; Wi-Fi ve sunucu bilgileri kurulum portalından girilir. | [etiket `v5`](https://github.com/gunhanmehmetakif/personel-takip-sistemi/tree/v5) / `main` |
+| Yeni nesil | 2026-11 | JC4827W543 dokunmatik ekran, PN532, QR | Çevrimdışı kuyruk ve panel bağlantısı. Ayrı bir repoda (`personel-takip-cihaz`) geliştiriliyor, yakında. | yakında |
 
-### Bekleme durumları (sessiz — sadece LED)
+<p align="center">
+  <img src="docs/surumler/v1-cihaz.gif" alt="v1: 2x16 LCD" width="300">
+  <img src="docs/surumler/v3-ekransiz.gif" alt="v4-v5: ekransız" width="300">
+  <br>
+  <sub>Solda v1: 2x16 LCD. Sağda v4-v5: ekransız.</sub>
+</p>
 
-Öncelik sırasıyla; ilk eşleşen kazanır. Üçü de kırmızı olduğu için ayırt edici tek şey **flaş sayısıdır**: sayması kolay olsun diye üç desende de flaş süresi (200 ms) ve flaşlar arası boşluk (250 ms) aynıdır, gruplar arasında uzun bir sessizlik vardır ve çevrim üçünde de tam 2 saniyedir.
+## Ne işe yarar
 
-| Durum | LED | Ritim | Anlamı |
-|---|---|---|---|
-| WiFi yok | 🔴 Kırmızı | **1** flaş | Ağa bağlanamıyor |
-| Sunucu yok | 🔴 Kırmızı | **2** flaş | WiFi var, PC uygulamasına ulaşılamıyor |
-| Başka sorun | 🔴 Kırmızı | **3** flaş | Sunucu OK ama saat senkronu yok veya PN532 arızalı |
-| Normal | — | LED'ler kapalı | Her şey yolunda, kart bekleniyor |
+Personel kartını okuyucuya yaklaştırır. Cihaz kartı yerel ağdaki PC uygulamasına sorar ve cevaba göre iki LED ile hoparlörden haber verir: giriş kabul edilince yeşil ışık ve doğru sesi, yetkisiz ya da tanınmayan kartta kırmızı ışık ve hata sesi, doğum gününe denk gelen okutmada kutlama melodisi. Kimin giriş, kimin çıkış yaptığı PC uygulamasında tutulur; cihazın kendisi hiçbir kayıt saklamaz. Normal durumda iki LED de kapalıdır; yanan kırmızı LED bir sorun olduğunu söyler.
 
-Yanan LED = dikkat gerektiren bir durum. Detay için seri monitör (115200) `[DURUM]` satırlarını basar; "başka sorun" durumunda hangisinin bozuk olduğunu (saat mi, PN532 mi) ayrıca yazar.
+## Özellikler
 
-Bekleme durumları **sessizdir**; ses yalnızca kart okuma olaylarında çıkar. Durum her değiştiğinde tek seferlik bip istenirse `config.h` → `STATUS_CHANGE_BEEP 1`.
+- PN532 ile NFC/RFID kart okuma (I2C); aynı kartın çift okunmasını önleyen bekleme (`CARD_REPEAT_MS`)
+- Her okutmada PC uygulamasına `POST /api/v1/scan` isteği; yanıta göre giriş, çıkış, yetki yok, bilinmeyen kart ya da doğum günü geri bildirimi
+- Ekransız durum dili: renk ve ritimle ayrışan LED desenleri, melodilerle ses geri bildirimi
+- Bloklamayan LED ve ses motorları; ana döngüde `delay()` yok
+- Wi-Fi, sunucu adresi ve API anahtarı için cihazın kendi kurulum sayfası (captive portal); bilgiler kaynak koda gömülmez, cihazın flaşında (NVS) saklanır
+- BOOT butonuyla fabrika ayarlarına dönüş
+- `X-API-Key` başlığıyla anahtar korumalı HTTP istemcisi
+- NTP ile saat senkronu; saat yoksa okuma reddedilir
+- Sunucu için periyodik canlılık kontrolü (`GET /api/v1/health`), PN532 sağlık izleme ve otomatik kurtarma
+- Gece 03:00'te otomatik yeniden başlatma
 
-### Kart okuma olayları (LED + ses)
+## Durum dili: LED ve ses
 
-Olay geri bildirimi bekleme desenini geçici olarak bastırır, bitince kendiliğinden geri döner. Aynı kural geçerlidir: **kart kabul edildiyse yeşil, edilmediyse kırmızı.** Dört hata olayı kendi aralarında ritimle ayrışır, ayrıca sesleri de farklıdır.
+Ekran olmadığı için cihazın söylediği her şey LED ve sestedir. Tanımların tek kaynağı [`status.cpp`](status.cpp)'dir.
+
+Temel kural: kırmızı sorun, yeşil olumlu sonuç demektir. Hiçbir hata sinyalinde yeşil yanmaz.
+
+### Bekleme durumları (sessiz, yalnız LED)
+
+Öncelik sırasıyla; ilk eşleşen kazanır. Üç arıza da kırmızıdır, yalnız flaş sayısıyla ayrışır.
+
+| Durum | LED | Anlamı |
+|---|---|---|
+| WiFi yok | Kırmızı, 1 flaş | Ağa bağlanamıyor |
+| Sunucu yok | Kırmızı, 2 flaş | Wi-Fi var, PC uygulamasına ulaşılamıyor |
+| Başka sorun | Kırmızı, 3 flaş | Sunucu var ama saat senkronu yok ya da PN532 yanıt vermiyor |
+| Normal | İki LED de kapalı | Her şey yolunda, kart bekleniyor |
+| Kurulum modu | Kırmızı ve yeşil dönüşümlü | Cihaz kurulum sayfasında, ayar bekliyor |
+
+Bekleme durumlarında ses çıkmaz. Durum değişince tek bip istenirse `config.h` içinde `STATUS_CHANGE_BEEP 1` yapılır.
+
+### Olaylar (LED ve ses)
+
+Olay geri bildirimi bekleme desenini geçici olarak bastırır, bitince kendiliğinden geri döner.
 
 | Olay | LED | Ses |
 |---|---|---|
-| Açılış | 🔴 → 🟢 (lamba testi) | Açılış melodisi |
-| Giriş | 🟢 sabit 1,2 sn | Doğru sesi |
-| Çıkış | 🟢 2 flaş | Doğru sesi |
-| Doğum günü | 🟢 6 flaş | Kutlama melodisi |
-| Yetki yok | 🔴 4 hızlı flaş | Hata sesi |
-| Bilinmeyen kart | 🔴 2 uzun flaş | Hata sesi |
-| Sunucuya ulaşılamadı | 🔴 3 flaş | Hata sesi |
-| Saat yok (okuma reddedildi) | 🔴 tek uzun flaş | Uyarı sesi |
+| Açılış | Kırmızı, sonra yeşil (lamba testi) | Açılış melodisi |
+| Giriş | Yeşil, 1,2 sn sabit | Doğru sesi |
+| Çıkış | Yeşil, 2 flaş | Doğru sesi |
+| Doğum günü | Yeşil, 6 flaş | Kutlama melodisi |
+| Yetki yok | Kırmızı, 4 hızlı flaş | Hata sesi |
+| Bilinmeyen kart | Kırmızı, 2 uzun flaş | Hata sesi |
+| Sunucuya ulaşılamadı | Kırmızı, 3 flaş | Hata sesi |
+| Saat yok (okuma reddedildi) | Kırmızı, tek uzun flaş | Uyarı sesi |
+| Fabrika ayarları silindi | İki LED birden, 3 kez | Hata sesi |
 
-Olay desenleri bekleme desenleriyle karışmaz: bekleme desenlerinde her flaş grubunun ardından en az 0,9 saniyelik sessizlik vardır, olaylar ise kesintisiz akıp biter ve zaten kart okutmanın hemen ardından gelir.
+Ayrıntı için seri monitör (115200) `[DURUM]` satırlarını basar.
 
-## 🎯 Özellikler
+## Donanım ve pinler
 
-- ✅ PN532 ile NFC/RFID kart okuma (I2C)
-- ✅ İki LED + hoparlörle tam durum bildirimi — ekran gerektirmez
-- ✅ Bloklamayan LED ve ses motorları; ana döngüde `delay()` yok
-- ✅ PC uygulamasından gelen sonuca göre giriş/çıkış ve doğum günü geri bildirimi
-- ✅ API-key korumalı HTTP istemcisi (bkz. [`API.md`](API.md))
-- ✅ NTP ile otomatik saat senkronizasyonu
-- ✅ PN532 sağlık izleme + otomatik kurtarma
-- ✅ PC sunucusu için periyodik canlılık kontrolü
-- ✅ Aynı kartın çift kaydını önleme (`CARD_REPEAT_MS`)
-- ✅ Gece 03:00 otomatik yeniden başlatma (heap parçalanmasına karşı)
+- ESP32 geliştirme kartı
+- PN532 NFC/RFID modülü, I2C moduna alınmış (modül üzerindeki DIP anahtarlar: SEL0=ON, SEL1=OFF)
+- Kırmızı ve yeşil LED (uygun seri dirençlerle)
+- 8 ohm 0,25 W hoparlör (ya da pasif buzzer)
+- Aynı yerel ağda çalışan, [`API.md`](API.md) sözleşmesine uyan bir PC uygulaması
 
-## 🧩 Modüler Yapı
-
-```
-lcd___Kopya__2_.ino → Ana dosya (setup/loop + kart işleme)
-config.h            → Tüm sabitler ve pin tanımları (gitignore'da — kendi config.h'nizi oluşturun)
-globals.h/.cpp      → Global nesneler ve durum bayrakları
-led.h/.cpp          → Bloklamayan LED desen motoru
-audio.h/.cpp        → Bloklamayan hoparlör/melodi motoru (LEDC donanım PWM)
-status.h/.cpp       → Sistem durumu + LED/ses geri bildirim dilinin tek sözlüğü
-rfid.h/.cpp         → PN532 kart okuma + sağlık monitörü
-text_utils.h/.cpp   → Türkçe→ASCII dönüştürme (seri port çıktısı için)
-api_client.h/.cpp   → PC uygulamasıyla HTTP API iletişimi (bkz. API.md)
-wifi_helper.h/.cpp  → WiFi bağlantısı, NTP, ISO zaman damgası
-extras/pn532_test/  → v4 donanım doğrulama sketch'i (ana firmware'in parçası değil)
-extras/rc522_test/  → v3 RC522 tanı sketch'i (eski donanım — arşiv)
-extras/sd_tani/     → v2 SD kart tanı sketch'i (eski donanım — arşiv)
-```
-
-## 🛠️ Gerekli Donanım
-
-- **ESP32** Development Board
-- **PN532** NFC/RFID Okuyucu Modülü — **I2C moduna alınmış olmalı** (modül üzerindeki DIP anahtarlar: SEL0=ON, SEL1=OFF)
-- **Kırmızı ve Yeşil LED** (uygun seri dirençlerle)
-- **8Ω 0.25W hoparlör** (veya pasif buzzer)
-- **Breadboard** ve bağlantı kabloları
-- **Bir PC/sunucu** (aynı yerel ağda) — [`API.md`](API.md) sözleşmesine uyan kendi uygulamanızı çalıştırmanız gerekir
-
-### Pin Bağlantıları
-
-| İşlev | ESP32 Pini |
+| İşlev | ESP32 pini |
 |---|---|
 | Kırmızı LED | 33 |
 | Yeşil LED | 25 |
@@ -95,129 +98,77 @@ extras/sd_tani/     → v2 SD kart tanı sketch'i (eski donanım — arşiv)
 | PN532 SCL | 22 |
 | PN532 IRQ | 2 |
 | PN532 RSTO | 3 |
+| Fabrika sıfırlama (BOOT) | 0 |
 
-> ⚠️ **v3'ten yükseltiyorsanız:** 21/22 pinleri artık I2C hattıdır. Eski **RC522 modülü karttan sökülmelidir** — bu pinlerde asılı kalırsa I2C'yi bozar. Ayrıca **hoparlör kablosu 25'ten 27'ye taşınmalıdır** (25 artık yeşil LED). TFT ve eski SD modülü de artık kullanılmıyor.
+Pinler `config.h` içinden değiştirilebilir. PN532 3,3 V ile beslenir. v3 donanımından geçiliyorsa eski RC522 modülü karttan sökülmelidir; 21/22 pinlerinde asılı kalırsa I2C'yi bozar.
 
-Pin numaraları `config.h` üzerinden değiştirilebilir.
+## Kurulum
 
-## 📚 Gerekli Kütüphaneler
+1. Arduino IDE'ye ESP32 kart desteğini ekleyin. **ESP32 core 3.x gerekir**: hoparlör `ledcAttach` / `ledcWriteTone` API'sini kullanır, core 2.x'te kod derlenmez. Kart olarak "ESP32 Dev Module" seçin.
+2. Kütüphane Yöneticisi'nden şunları yükleyin: `Adafruit PN532` (bağımlılığı `Adafruit BusIO` ile birlikte) ve `ArduinoJson` (Benoit Blanchon). `WiFi`, `HTTPClient`, `WiFiClientSecure`, `Wire` ESP32 paketiyle gelir.
+3. `config.h.example` dosyasını `config.h` olarak kopyalayın. Wi-Fi şifresi, sunucu adresi ve API anahtarı bu dosyada yoktur; yalnız pinler, zaman aşımları ve kurulum ağı adı/şifresi (`SETUP_AP_SSID_PREFIX`, `SETUP_AP_PASSWORD`) burada ayarlanır. `config.h` `.gitignore`'dadır, repoya girmez.
+4. İsteğe bağlı: ana firmware'den önce `extras/pn532_test/pn532_test.ino` ile okuyucuyu, LED'leri ve hoparlörü tek tek doğrulayın.
+5. `lcd.ino` dosyasını açıp derleyin ve ESP32'ye yükleyin. Seri monitör hızı 115200'dür.
 
-Arduino IDE'de aşağıdaki kütüphaneleri yükleyin:
+### Kurulum portalı (ilk açılış)
 
-```
-- WiFi, HTTPClient, WiFiClientSecure, Wire  (ESP32 ile birlikte gelir)
-- Adafruit PN532        (Library Manager: "Adafruit PN532")
-- Adafruit BusIO        (PN532'nin bağımlılığı — otomatik önerilir)
-- ArduinoJson           (Library Manager: "ArduinoJson by Benoit Blanchon")
-```
+Cihazda kayıtlı ayar yoksa kendi Wi-Fi ağını açar ve LED'ler kırmızı/yeşil dönüşümlü yanar.
 
-**Arduino ESP32 core 3.x gereklidir.** Hoparlör `ledcAttach(pin, frekans, çözünürlük)` ve `ledcWriteTone(pin, frekans)` API'sini kullanır; core 2.x'te bu imzalar yoktur ve kod derlenmez.
+1. Telefondan `PTS-Kurulum-XXXX` ağına bağlanın (XXXX cihazın MAC adresinin son iki baytıdır). Şifre `config.h` içindeki `SETUP_AP_PASSWORD` değeridir (örnek dosyada `kurulum1234`).
+2. Kurulum sayfası kendiliğinden açılır; açılmazsa tarayıcıdan `http://192.168.4.1` adresine gidin.
+3. Listeden Wi-Fi ağınızı seçip şifresini girin.
+4. PC uygulamasının adresini (örnek: `http://192.168.1.50:3100`) ve API anahtarını girin.
+5. Kaydedin. Cihaz yeniden başlar ve normal çalışmaya geçer.
 
-## ⚙️ Kurulum
+Kurulumdan sonraki ilk bağlantı 45 saniye içinde kurulamazsa (çoğunlukla şifre yanlıştır) cihaz portala geri döner. Bağlantı bir kez doğrulandıktan sonra sonraki kopmalar portalı açmaz.
 
-1. **Kütüphaneleri Yükleyin**
-   - Tools > Manage Libraries menüsünden yukarıdaki kütüphaneleri yükleyin
-   - Tools > Board > Boards Manager'dan ESP32 core sürümünün **3.x** olduğunu doğrulayın
+Ayarları silmek için cihaz çalışırken BOOT butonunu 3 saniye basılı tutun; iki LED birden 3 kez yanar ve cihaz kurulum moduna döner. Açılış anında BOOT'a basmayın, kart bootloader'a girer.
 
-2. **config.h Oluşturun**
-   - `config.h.example` dosyasını `config.h` olarak kopyalayın
-   - WiFi SSID/şifre ve pin tanımlarını kendinize göre düzenleyin
-   - `API_BASE_URL`'i PC uygulamanızın adresine (örn. `http://192.168.1.50:3100`), `API_KEY`'i PC uygulamanızla aynı gizli anahtara ayarlayın
-   - **Yerel ağda `http://` kullanın.** `https://` de desteklenir (protokol otomatik seçilir) ama ESP32'de TLS el sıkışması 1.5–3 saniye sürer ve aralıklı zaman aşımlarına yol açar — ayrıntı için [`API.md`](API.md) → Taşıma
-   - PC'nize router'dan **sabit IP rezervasyonu** yapın; IP değişirse cihaz sunucuyu bulamaz
-   - `config.h`, `.gitignore`'da olduğu için GitHub'a yüklenmez
+Yerel ağda `http://` kullanın. `https://` de desteklenir (self-signed sertifika kabul edilir, doğrulanmaz) ama ESP32'de TLS el sıkışması 1,5-3 saniye sürer ve aralıklı zaman aşımına yol açar. PC'ye router'dan sabit IP rezervasyonu yapın; IP değişirse cihaz sunucuyu bulamaz.
 
-3. **PC Uygulamanızı Hazırlayın**
-   - [`API.md`](API.md) dosyasındaki sözleşmeye uyan bir HTTP sunucusu yazın/çalıştırın (dil/framework serbest)
-   - Personel listesi, yetki kontrolü, giriş/çıkış sayacı ve kayıt tutma PC tarafının sorumluluğundadır
+## PC uygulaması ile iletişim
 
-4. **Donanımı Doğrulayın (önerilir)**
-   - Ana firmware'i yüklemeden önce `extras/pn532_test/pn532_test.ino` sketch'ini yükleyin
-   - `ESP32_Test` AP'sine bağlanıp (şifre `12345678`) tarayıcıdan LED, hoparlör ve kart okumayı tek tek test edin
+Cihaz yerel ağdaki PC uygulamasıyla HTTP üzerinden konuşur. Personel eşleştirme, yetki kontrolü, günlük giriş/çıkış sayacı, doğum günü kontrolü ve kayıtların saklanması PC tarafının işidir.
 
-5. **Yükleyin**
-   - Board: ESP32 Dev Module, Upload Speed: 115200
-   - Kodu ESP32'ye yükleyin
+- Her istekte `X-API-Key` başlığı gider; anahtar eşleşmezse sunucu `401` döndürmelidir.
+- `GET /api/v1/health`: canlılık kontrolü, açılışta ve varsayılan 30 saniyede bir çağrılır.
+- `POST /api/v1/scan`: her kart okumasında çağrılır, yanıttaki `status` alanı `ok`, `unauthorized` ya da `unknown` olur.
+- `200` dışında bir yanıt ya da zaman aşımı olursa okuma kaydedilmez; cihazda tampon ya da yeniden deneme yoktur.
 
-## 📱 Kullanım
+Ayrıntılı sözleşme: [`API.md`](API.md).
 
-1. Açılışta lamba testi (kırmızı→yeşil) ve açılış melodisi çalar; ardından WiFi'ye bağlanır, NTP ile saat senkronize eder ve PC sunucusuna canlılık kontrolü (`GET /api/v1/health`) yapar
-2. Bundan sonra LED'ler yukarıdaki **Durum Dili** tablosuna göre davranır — normalde ikisi de kapalıdır
-3. Kartı okutun — ESP32, `POST /api/v1/scan` ile PC'ye sorar ve sonuca göre LED + ses geri bildirimi verir
-4. Aynı kart, okuyucudan kaldırılmadan veya `CARD_REPEAT_MS` (3 sn) geçmeden ikinci kez kaydedilmez
+## Sorun giderme
 
-### PC API Entegrasyonu
+İlk teşhis aracı LED deseni, ikincisi seri monitördür (115200).
 
-ESP32'nin PC uygulamanızdan beklediği tam istek/yanıt formatı, kimlik doğrulama ve hata davranışı için bkz. **[`API.md`](API.md)**.
+- **Kırmızı 1 flaş (Wi-Fi yok):** 2,4 GHz ağ kullanın (ESP32 5 GHz desteklemez). Seri monitördeki `[WIFI] Koptu` satırı sebebi söyler. Bilgiler yanlışsa BOOT ile sıfırlayıp portaldan yeniden girin.
+- **Kırmızı 2 flaş (sunucu yok):** PC uygulaması çalışıyor mu, adres ve API anahtarı doğru mu, ikisi aynı ağda mı kontrol edin. Her API çağrısı için seri monitörde `[API] /scan -> 200 (7 ms, ...)` gibi bir satır çıkar; `401` anahtar uyuşmazlığı, `-1` bağlantı kurulamadı, `-11` yanıt zaman aşımıdır.
+- **Kırmızı 3 flaş (başka sorun):** `[DURUM] ayrinti:` satırı saatin mi PN532'nin mi bozuk olduğunu söyler. Saat yoksa NTP'ye erişim (internet, DNS) kontrol edilir; saat yokken okumalar reddedilir. PN532 için kablolamaya bakın.
+- **Kart okunmuyor:** PN532 I2C modunda mı (SEL0=ON, SEL1=OFF), 3,3 V ve SDA/SCL 21/22 bağlı mı, eski RC522 sökülmüş mü, kart 2-5 cm yakınlıkta mı.
+- **Her kart "bilinmeyen":** Firmware UID'yi ayraçsız büyük harfle üretir (`CE6D7900`); PC tarafındaki biçimle karşılaştırın.
+- **Kod yüklenemiyor:** GPIO2 (PN532 IRQ) strapping pinidir; yükleme sırasında IRQ kablosunu geçici çıkarın. GPIO3 (RSTO) seri RX pinidir, bu yüzden seri porttan cihaza veri gönderilemez; çıktı ve yükleme etkilenmez.
 
-## 🔧 Sorun Giderme
-
-Ekran olmadığı için ilk teşhis aracı **LED deseni**, ikincisi **seri monitör (115200)**.
-
-**Kırmızı 1 flaş (WiFi yok):**
-- SSID ve şifrenin doğru olduğundan emin olun
-- 2.4GHz WiFi kullanın (ESP32, 5GHz desteklemiyor)
-- Seri monitördeki `[WIFI] Koptu — sebep NN` satırı sebebi doğrudan söyler (201 = AP bulunamadı, 200 = sinyal zayıf, 15 = şifre yanlış)
-
-**Kırmızı 2 flaş (sunucuya ulaşılamıyor):**
-- PC uygulamanızın çalıştığından ve `API_BASE_URL`'in doğru olduğundan emin olun
-- `API_KEY`'in ESP32 (`config.h`) ile PC uygulamanızda aynı olduğunu kontrol edin
-- ESP32 ile PC'nin aynı yerel ağda olduğundan emin olun
-
-Seri monitör her API çağrısı için tek satır teşhis basar:
+## Proje yapısı
 
 ```
-[API] /scan -> 200 (7 ms, heap 118400)
+lcd.ino              Ana dosya (setup / loop, kart işleme)
+config.h.example     Ayar şablonu (config.h olarak kopyalanır)
+settings.h/.cpp      Kalıcı ayarlar (Wi-Fi, sunucu adresi, API anahtarı; NVS)
+portal.h/.cpp        Kurulum portalı (captive portal) ve BOOT butonu
+portal_page.h        Kurulum sayfasının gömülü HTML/CSS/JS'i
+globals.h/.cpp       Global nesneler ve durum bayrakları
+led.h/.cpp           Bloklamayan LED desen motoru
+audio.h/.cpp         Bloklamayan hoparlör/melodi motoru (LEDC PWM)
+status.h/.cpp        Sistem durumu ve LED/ses durum dilinin sözlüğü
+rfid.h/.cpp          PN532 kart okuma ve sağlık izleme
+text_utils.h/.cpp    Türkçe karakterleri ASCII'ye çevirme (seri çıktı için)
+api_client.h/.cpp    PC uygulamasıyla HTTP iletişimi
+wifi_helper.h/.cpp   Wi-Fi, NTP, bağlantı bakımı
+API.md               PC uygulaması API sözleşmesi
+extras/              Yardımcı sketch'ler (pn532_test; rc522_test ve sd_tani eski donanım için)
+docs/surumler/       Sürüm görselleri
 ```
 
-| Kod | Anlam | Bakılacak yer |
-|---|---|---|
-| `200` | Başarılı | — |
-| `401` | API anahtarı uyuşmuyor | `config.h` ↔ PC uygulaması |
-| `-1` | Bağlantı kurulamadı | Sunucu kapalı, yanlış IP/port, güvenlik duvarı |
-| `-11` | Yanıt okuma zaman aşımı | Sunucu yavaş yanıtlıyor; `API_TIMEOUT_MS` |
-| `-5` | Bağlantı koptu | Wi-Fi kararsızlığı, zayıf sinyal |
+## Lisans
 
-Süre `https://` kullanırken 1500–3000 ms civarındaysa bu normaldir (TLS el sıkışması) — `http://`'ye geçmek istekleri ~5 ms'ye indirir. `heap` değeri turlar boyunca **stabil** kalmalıdır; sürekli düşüyorsa bellek sızıntısı vardır.
-
-**Kırmızı 3 flaş (sunucu OK, başka sorun):**
-- Seri monitördeki `[DURUM] ayrinti:` satırı hangisinin bozuk olduğunu söyler
-- `saat=YOK` → NTP sunucularına erişilemiyor; internet bağlantısını/DNS'i kontrol edin. Saat yokken kart okumaları **reddedilir**
-- `PN532=YOK` → kablolamayı kontrol edin; `[NFC]` satırları 10 saniyede bir kurtarma denemesini raporlar
-
-**Kart hiç okunmuyor:**
-- PN532'nin **I2C moduna** alındığından emin olun (DIP: SEL0=ON, SEL1=OFF)
-- Modülün 3.3V'a bağlı olduğundan ve SDA/SCL'nin 21/22'ye gittiğinden emin olun
-- Eski RC522 modülü söküldü mü? 21/22'de asılı kalırsa I2C çalışmaz
-- Kartı okuyucuya 2-5 cm mesafeden yaklaştırın
-
-**UID'ler tanınmıyor (her kart "bilinmeyen"):**
-- Seri monitördeki `Kart: XXXXXXXX` satırındaki biçimi PC veritabanınızdakiyle karşılaştırın
-- Firmware **ayraçsız büyük harf** üretir (`CE6D7900`). `extras/pn532_test` sketch'i ayraçlı (`CE:6D:79:00`) üretir — ikisini karıştırmayın
-
-**Kod yüklenemiyor / aralıklı yükleme hatası:**
-- GPIO2 (PN532 IRQ) bir strapping pinidir; boot anında yüksekte tutulursa yüklemeyi engelleyebilir. Yükleme sırasında IRQ kablosunu geçici olarak çıkarın veya IRQ'yu GPIO35'e taşıyın
-- GPIO3 (PN532 RSTO) = U0RXD olduğundan seri porttan ESP32'ye **veri gönderilemez**; bu normaldir, çıktı ve yükleme etkilenmez
-
-## 🔒 Güvenlik Notları
-
-- WiFi şifrenizi ve `API_KEY`'inizi paylaşmayın; `config.h` dosyasını asla repoya eklemeyin
-- PC uygulamanızı ve API'sini sadece güvenilir yerel ağdan erişilebilir tutun
-
-## 📝 Lisans
-
-**Bu proje TİCARİ KULLANIMA KAPALIDIR.**
-
-Sadece kişisel, eğitim ve akademik amaçlar için kullanılabilir. Ticari kullanım için özel izin gereklidir. Detaylar için [LICENSE](LICENSE) dosyasına bakın.
-
-## 👤 Geliştirici
-
-Mehmet Akif
-
-## 🤝 Katkıda Bulunma
-
-Pull request'ler memnuniyetle karşılanır. Büyük değişiklikler için lütfen önce ne değiştirmek istediğinizi tartışmak üzere bir issue açın.
-
-## 📧 İletişim
-
-Sorularınız veya önerileriniz için issue açabilirsiniz.
+MIT. Ayrıntı için [LICENSE](LICENSE) dosyasına bakın.
