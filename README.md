@@ -7,6 +7,8 @@ Personelin kartını okutunca ışık ve sesle karşılayan, giriş/çıkış ka
 ![PN532](https://img.shields.io/badge/NFC-PN532-blue)
 ![Lisans](https://img.shields.io/badge/Lisans-MIT-green)
 
+![RFID Personel Takip Sistemi: v1, v4-v5 ve yeni nesil cihazlar](docs/vitrin/kapak.jpg)
+
 ## Cihazın hikâyesi
 
 Personel kartını okutur, cihaz onu karşılar, giriş/çıkış kaydı tutulur. Bu fikir birkaç sürümde farklı biçimlerde çalıştı; bu depodaki kod en güncel olan v4-v5'tir.
@@ -18,6 +20,11 @@ Personel kartını okutur, cihaz onu karşılar, giriş/çıkış kaydı tutulur
 | v3 | 2026-08 | v2 donanımı, SD kart kaldırıldı | Cihaz kayıt tutmaz. Her okutmada yerel ağdaki PC uygulamasına HTTP isteği atar, kayıt orada tutulur ([`API.md`](API.md)). | [etiket `v3`](https://github.com/gunhanmehmetakif/personel-takip-sistemi/tree/v3) |
 | v4-v5 (bu dal) | 2026-08 | Ekran kaldırıldı; PN532 (I2C), iki LED, hoparlör | v3 ile aynı API. Ekranın yerini LED/ses durum dili aldı; Wi-Fi ve sunucu bilgileri kurulum portalından girilir. | [etiket `v5`](https://github.com/gunhanmehmetakif/personel-takip-sistemi/tree/v5) / `main` |
 | Yeni nesil | 2026-11 | JC4827W543 dokunmatik ekran, PN532, QR | Çevrimdışı kuyruk ve panel bağlantısı. Ayrı bir repoda (`personel-takip-cihaz`) geliştiriliyor, yakında. | yakında |
+
+<p align="center">
+  <img src="docs/vitrin/urun-v1.jpg" alt="v1 cihaz" width="380">
+  <img src="docs/vitrin/urun-v5.jpg" alt="v4-v5 ekransız cihaz" width="380">
+</p>
 
 <p align="center">
   <img src="docs/surumler/v1-cihaz.gif" alt="v1: 2x16 LCD" width="300">
@@ -168,6 +175,18 @@ API.md               PC uygulaması API sözleşmesi
 extras/              Yardımcı sketch'ler (pn532_test; rc522_test ve sd_tani eski donanım için)
 docs/surumler/       Sürüm görselleri
 ```
+
+## İlgili projeler
+
+<table>
+<tr>
+<td width="360"><a href="https://github.com/gunhanmehmetakif/pts"><img src="https://raw.githubusercontent.com/gunhanmehmetakif/pts/main/docs/vitrin/kapak.jpg" width="340" alt="pts"></a></td>
+<td><b><a href="https://github.com/gunhanmehmetakif/pts">pts</a></b><br>v1 cihazının kayıtlarını Wi-Fi üzerinden çeken masaüstü programı (Python, Tkinter): günlük ve aylık tablo, kayıt düzeltme, mesai ücreti, Excel çıktısı.</td>
+</tr>
+</table>
+
+- **PC uygulaması (v3-v5 cihazın bağlandığı entegrasyon sunucusu):** Kodbox entegrasyon projesinin parçası, yakında.
+- **Yeni nesil cihaz** (`personel-takip-cihaz`): dokunmatik ekran, kart + QR, çevrimdışı kuyruk; yakında.
 
 ## Lisans
 
